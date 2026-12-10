@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="のせる">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" id="touchIcon">
+<link rel="icon" id="favIcon">
+<title>のせる</title>
+<style>
+  /* ---- デザインの決まりごと（8pt グリッド） ---- */
+  :root {
+    --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px; --space-5: 32px; --space-6: 48px; --space-7: 64px;
+    --radius-s: 8px; --radius-m: 16px; --radius-l: 24px;
+    --bg: #f6f5f2; --surface: #ffffff; --surface-2: #efede8; --line: #dedbd3;
+    --text: #1d1c1a; --text-2: #6b6860; --accent: #ff5a36; --accent-text: #ffffff; --focus: #2f6bff;
+    --stage: #e8e6e0; --shadow: 0 8px 24px rgba(0,0,0,.12);
+    --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161616; --surface: #222221; --surface-2: #2c2c2a; --line: #3a3a37;
+      --text: #f2f1ee; --text-2: #a9a69e; --accent: #ff6b4a; --stage: #0e0e0e; --shadow: 0 8px 24px rgba(0,0,0,.5);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161616; --surface: #222221; --surface-2: #2c2c2a; --line: #3a3a37;
+    --text: #f2f1ee; --text-2: #a9a69e; --accent: #ff6b4a; --stage: #0e0e0e; --shadow: 0 8px 24px rgba(0,0,0,.5);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.5;
+    display: flex; flex-direction: column; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- 上の帯 ---- */
+  header {
+    display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3);
+    min-height: 56px;
+  }
+  header h1 { font-size: 20px; font-weight: 800; margin: 0; letter-spacing: .02em; }
+  header .spacer { flex: 1; }
+  .icon-btn {
+    min-width: 40px; height: 40px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s);
+    background: transparent; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+    color: var(--text);
+  }
+  .icon-btn:hover { background: var(--surface-2); }
+  .icon-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+  .primary {
+    height: 40px; padding: 0 var(--space-3); border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text);
+    font-weight: 700; display: inline-flex; align-items: center; gap: var(--space-2);
+  }
+  .primary:hover { filter: brightness(1.05); }
+  .primary:active { transform: scale(.97); }
+  .primary:disabled { opacity: .4; cursor: default; transform: none; }
+  svg.i { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- 写真を置く場所 ---- */
+  main { flex: 1; min-height: 0; position: relative; background: var(--stage); display: flex; align-items: center; justify-content: center; }
+  #stage { max-width: 100%; max-height: 100%; touch-action: none; display: none; box-shadow: var(--shadow); }
+  .empty {
+    text-align: center; padding: var(--space-5) var(--space-4); max-width: 440px;
+  }
+  .empty .big { font-size: 24px; font-weight: 800; margin: 0 0 var(--space-2); }
+  .empty p { color: var(--text-2); margin: 0 0 var(--space-4); }
+  .empty .primary { height: 56px; padding: 0 var(--space-4); font-size: 17px; }
+  .empty .note { margin-top: var(--space-4); font-size: 13px; color: var(--text-2); }
+  main.drag::after {
+    content: "ここに放してください"; position: absolute; inset: var(--space-3); border: 3px dashed var(--accent); border-radius: var(--radius-l);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; color: var(--accent);
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+  }
+
+  /* ---- 選んだものの調整パネル ---- */
+  #props {
+    background: var(--surface); border-top: 1px solid var(--line); padding: var(--space-2) var(--space-3);
+    display: none; flex-direction: column; gap: var(--space-2);
+  }
+  #props.show { display: flex; }
+  .row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .row label.name { font-size: 13px; color: var(--text-2); min-width: 48px; }
+  #props textarea {
+    flex: 1; min-width: 160px; height: 48px; resize: none; border: 1px solid var(--line); border-radius: var(--radius-s);
+    background: var(--bg); padding: var(--space-1) var(--space-2); -webkit-user-select: text; user-select: text;
+  }
+  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+  .swatch[aria-pressed="true"] { outline: 3px solid var(--focus); outline-offset: 2px; }
+  input[type=range] { flex: 1; min-width: 120px; accent-color: var(--accent); height: 32px; }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-s); padding: 2px; }
+  .seg button { border: 0; background: transparent; padding: var(--space-1) var(--space-3); border-radius: 6px; min-height: 32px; }
+  .seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 700; }
+  .chip {
+    border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 0 var(--space-3); min-height: 32px;
+    display: inline-flex; align-items: center; gap: var(--space-1);
+  }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .chip.danger { color: #d33; }
+
+  /* ---- 下の道具箱（親指が届く場所） ---- */
+  nav {
+    background: var(--surface); border-top: 1px solid var(--line);
+    display: flex; justify-content: space-around; padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
+  }
+  nav button {
+    flex: 1; max-width: 96px; border: 0; background: transparent; border-radius: var(--radius-s);
+    display: flex; flex-direction: column; align-items: center; gap: 2px; padding: var(--space-2) 0; font-size: 12px; color: var(--text);
+  }
+  nav button:hover { background: var(--surface-2); }
+  nav button:disabled { opacity: .35; cursor: default; background: transparent; }
+  nav svg.i { width: 24px; height: 24px; }
+
+  /* ---- 下から出るシート ---- */
+  .sheet-back { position: fixed; inset: 0; background: rgba(0,0,0,.3); display: none; z-index: 10; }
+  .sheet-back.show { display: block; }
+  .sheet {
+    position: fixed; left: 50%; bottom: 0; transform: translate(-50%, 100%); width: min(560px, 100%);
+    background: var(--surface); border-radius: var(--radius-l) var(--radius-l) 0 0; z-index: 11; box-shadow: var(--shadow);
+    padding: var(--space-3) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom)); transition: transform .22s ease-out;
+    max-height: 80vh; overflow: auto;
+  }
+  .sheet.show { transform: translate(-50%, 0); }
+  .sheet h2 { font-size: 17px; margin: 0 0 var(--space-3); display: flex; align-items: center; }
+  .sheet h2 .spacer { flex: 1; }
+  .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: var(--space-1); }
+  .emoji-grid button { height: 48px; border: 0; border-radius: var(--radius-s); background: var(--surface-2); font-size: 28px; line-height: 1; }
+  .emoji-grid button:hover { filter: brightness(.95); }
+  .sheet h3 { font-size: 13px; color: var(--text-2); font-weight: 600; margin: var(--space-3) 0 var(--space-2); }
+  .shape-row { display: flex; gap: var(--space-2); }
+  .shape-row button { flex: 1; height: 56px; border: 0; border-radius: var(--radius-s); background: var(--surface-2); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; gap: 2px; }
+  .custom-emoji { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+  .custom-emoji input { flex: 1; height: 40px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--bg); padding: 0 var(--space-2); -webkit-user-select: text; user-select: text; }
+  .save-size { font-size: 32px; font-weight: 800; margin: 0; }
+  .save-meta { color: var(--text-2); margin: 0 0 var(--space-3); font-size: 13px; }
+  .save-actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+  .save-actions .primary { flex: 1; height: 48px; justify-content: center; font-size: 16px; }
+  .save-actions .chip { min-height: 48px; padding: 0 var(--space-4); }
+
+  .toast {
+    position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); z-index: 20;
+    background: var(--text); color: var(--bg); padding: var(--space-2) var(--space-3); border-radius: 999px; font-size: 14px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (prefers-reduced-motion: reduce) { .sheet, .toast { transition: none; } .primary:active { transform: none; } }
+  @media (max-width: 420px) { header h1 { font-size: 18px; } .hide-narrow { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>のせる</h1>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="undoBtn" title="元に戻す（⌘Z）" aria-label="元に戻す" disabled>
+    <svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+  </button>
+  <button class="icon-btn" id="newBtn" title="別の写真にする" aria-label="別の写真にする" disabled>
+    <svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-8 8"/></svg>
+    <span class="hide-narrow">写真</span>
+  </button>
+  <button class="primary" id="saveBtn" disabled>
+    <svg class="i" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>保存
+  </button>
+</header>
+
+<main id="main">
+  <canvas id="stage" aria-label="加工中の写真"></canvas>
+  <div class="empty" id="empty">
+    <p class="big">写真に、のせよう。</p>
+    <p>文字・スタンプ・ロゴをのせたり、<br>モザイクで隠したりできます。</p>
+    <button class="primary" id="pickBtn">
+      <svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-8 8"/></svg>写真を選ぶ
+    </button>
+    <p class="note">Mac では、写真をここにドラッグしたり、⌘V で貼り付けたりもできます。<br>写真はこの端末の中だけで加工します。どこにも送りません。</p>
+  </div>
+</main>
+
+<section id="props" aria-label="選んだものの調整"></section>
+
+<nav aria-label="のせるもの">
+  <button id="addText" disabled><svg class="i" viewBox="0 0 24 24"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg>文字</button>
+  <button id="addStamp" disabled><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>スタンプ</button>
+  <button id="addImage" disabled><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2"/><rect x="9" y="9" width="11" height="11" rx="2"/></svg>画像</button>
+  <button id="addMosaic" disabled><svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="5" height="5"/><rect x="9.5" y="9.5" width="5" height="5"/><rect x="15" y="4" width="5" height="5"/><rect x="4" y="15" width="5" height="5"/><rect x="15" y="15" width="5" height="5"/></svg>モザイク</button>
+</nav>
+
+<div class="sheet-back" id="sheetBack"></div>
+
+<div class="sheet" id="stampSheet" role="dialog" aria-label="スタンプを選ぶ">
+  <h2>スタンプ<span class="spacer"></span><button class="icon-btn" data-close aria-label="閉じる"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  <div class="emoji-grid" id="emojiGrid"></div>
+  <div class="custom-emoji">
+    <input id="customEmoji" placeholder="ほかの絵文字や記号を入れる" aria-label="ほかの絵文字や記号">
+    <button class="chip" id="customEmojiBtn">のせる</button>
+  </div>
+  <h3>図形</h3>
+  <div class="shape-row">
+    <button data-shape="arrow"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h15"/><path d="m14 7 5 5-5 5"/></svg>矢印</button>
+    <button data-shape="circle"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7"/></svg>丸</button>
+    <button data-shape="rect"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="1"/></svg>四角</button>
+  </div>
+</div>
+
+<div class="sheet" id="saveSheet" role="dialog" aria-label="保存">
+  <h2>保存<span class="spacer"></span><button class="icon-btn" data-close aria-label="閉じる"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  <p class="save-size" id="saveSize">…</p>
+  <p class="save-meta" id="saveMeta">計算しています</p>
+  <div class="row"><label class="name">形式</label>
+    <div class="seg" id="fmtSeg">
+      <button data-fmt="jpeg" aria-pressed="true">JPEG（軽い）</button><button data-fmt="png">PNG（劣化なし）</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top: var(--space-2)"><label class="name">大きさ</label>
+    <div class="seg" id="sizeSeg">
+      <button data-size="0" aria-pressed="true">元のまま</button><button data-size="2048">大</button><button data-size="1280">中</button><button data-size="800">小</button>
+    </div>
+  </div>
+  <div class="row" id="qualityRow" style="margin-top: var(--space-2)"><label class="name" for="quality">画質</label>
+    <input type="range" id="quality" min="60" max="100" step="1" value="92" aria-label="画質"><span id="qualityText" style="min-width: 40px; text-align: right">92</span>
+  </div>
+  <p class="save-meta" id="saveHint" style="margin: var(--space-2) 0 0"></p>
+  <div class="save-actions">
+    <button class="primary" id="doSave">
+      <svg class="i" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg><span id="doSaveText">保存する</span>
+    </button>
+    <button class="chip" id="doCopy">コピー</button>
+  </div>
+</div>
+
+<input type="file" id="photoInput" accept="image/*" class="sr" tabindex="-1" aria-hidden="true">
+<input type="file" id="overlayInput" accept="image/*" class="sr" tabindex="-1" aria-hidden="true">
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+// ============ 状態 ============
+const coarse = matchMedia("(pointer: coarse)").matches;
+// 作業サイズ：なるべく元のまま。iPhone・iPad は Safari の上限（約1677万画素）まで
+const MAX_EDGE = coarse ? 8192 : 16384, MAX_PIXELS = coarse ? 16_700_000 : 60_000_000;
+// iPhone の写真は色の範囲が広い（Display P3）ので、使えるときはその色のまま扱う
+const P3 = (() => { try { return document.createElement("canvas").getContext("2d", { colorSpace: "display-p3" })?.getContextAttributes?.().colorSpace === "display-p3"; } catch { return false; } })();
+const CS = P3 ? { colorSpace: "display-p3" } : {};
+function ctx2d(c) { return c.getContext("2d", CS); }
+const COLORS = ["#ffffff", "#1d1c1a", "#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ff2d92"];
+const EMOJIS = ["❤️","😀","😂","😍","🥰","😎","🥳","😭","👍","👏","🙏","✨","🔥","⭐️","🎉","💯","🌸","☀️","🌈","🍀","🐱","🐶","🍰","🎂","☕️","🍺","📍","❗️","❓","💡","✅","❌"];
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), ctx = ctx2d(stage);
+let photo = null, W = 0, H = 0, view = 1;   // view：画面用のキャンバスの縮み具合
+let layers = [], selected = null, history = [], nextId = 1, srcInfo = null;
+
+// ============ 写真を読む ============
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("読めない画像です")); };
+    img.src = url;
+  });
+}
+
+async function setPhoto(file) {
+  let img;
+  try { img = await loadImageFile(file); } catch { toast("この画像は開けませんでした"); return; }
+  let w = img.naturalWidth, h = img.naturalHeight;
+  const k = Math.min(1, MAX_EDGE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+  W = Math.round(w * k); H = Math.round(h * k);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  ctx2d(c).drawImage(img, 0, 0, W, H);
+  photo = c;
+  srcInfo = { w, h, type: file.type, bytes: file.size, reduced: k < 1 };
+  if (k < 1) toast(`写真が大きいので ${W} × ${H} にして加工します`);
+  layers = []; selected = null; history = [];
+  $("empty").style.display = "none"; stage.style.display = "block";
+  for (const id of ["saveBtn", "newBtn", "addText", "addStamp", "addImage", "addMosaic"]) $(id).disabled = false;
+  fitStage(); render(); renderProps(); updateUndo();
+}
+
+function fitStage() {
+  if (!photo) return;
+  const m = $("main").getBoundingClientRect(), pad = 16, dpr = window.devicePixelRatio || 1;
+  const cssScale = Math.min((m.width - pad * 2) / W, (m.height - pad * 2) / H, 1 / dpr * 4);
+  const cssW = Math.max(1, Math.floor(W * Math.min(cssScale, 10))), cssH = Math.max(1, Math.floor(H * Math.min(cssScale, 10)));
+  stage.style.width = cssW + "px"; stage.style.height = cssH + "px";
+  view = Math.min(1, (cssW * dpr) / W);
+  stage.width = Math.round(W * view); stage.height = Math.round(H * view);
+  render();
+}
+window.addEventListener("resize", fitStage);
+
+// ============ のせるもの（レイヤー） ============
+function baseFont() { return Math.round(Math.min(W, H) * 0.08); }
+
+function addLayer(l) {
+  l.id = nextId++; l.x ??= W / 2; l.y ??= H / 2; l.rot ??= 0; l.s ??= 1; l.opacity ??= 1;
+  layers.push(l); selected = l; pushHistory(); render(); renderProps();
+}
+
+function addText() {
+  addLayer({ type: "text", text: "テキスト", size: baseFont(), color: "#ffffff", outline: true, font: "gothic" });
+  setTimeout(() => { const t = $("props").querySelector("textarea"); if (t) { t.focus(); t.select(); } }, 0);
+}
+function addEmoji(e) { addLayer({ type: "emoji", text: e, size: Math.round(Math.min(W, H) * 0.18) }); closeSheets(); }
+function addShape(kind) {
+  const w = Math.min(W, H) * (kind === "arrow" ? 0.35 : 0.3), h = kind === "arrow" ? w * 0.3 : w * 0.7;
+  addLayer({ type: "shape", shape: kind, w, h, color: "#ff3b30", width: Math.max(4, Math.round(Math.min(W, H) * 0.012)) });
+  closeSheets();
+}
+async function addOverlay(file) {
+  let img;
+  try { img = await loadImageFile(file); } catch { toast("この画像は開けませんでした"); return; }
+  const c = document.createElement("canvas");
+  const k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const w = Math.min(W, H) * 0.35, h = w * c.height / c.width;
+  addLayer({ type: "image", src: c, img: c, w, h, keyWhite: false });
+}
+function addMosaic() {
+  const w = Math.min(W, H) * 0.3;
+  addLayer({ type: "mosaic", w, h: w * 0.6, mode: "mosaic", strength: 50 });
+}
+
+// 白い背景を透明にした画像を作る（ロゴ向け）
+function keyedImage(l) {
+  if (!l.keyWhite) return l.src;
+  if (l._keyed) return l._keyed;
+  const c = document.createElement("canvas"); c.width = l.src.width; c.height = l.src.height;
+  const g = c.getContext("2d"); g.drawImage(l.src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const m = Math.min(p[i], p[i + 1], p[i + 2]);
+    if (m > 235) p[i + 3] = 0;                                   // ほぼ白は透明
+    else if (m > 200) p[i + 3] = Math.round(p[i + 3] * (235 - m) / 35);   // 縁はなめらかに
+  }
+  g.putImageData(d, 0, 0);
+  return (l._keyed = c);
+}
+
+// ============ 大きさと当たり判定 ============
+function fontFamily(l) {
+  return l.font === "mincho" ? '"Hiragino Mincho ProN", "Yu Mincho", serif'
+       : '-apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif';
+}
+function textMetrics(l) {
+  const size = l.size * l.s, lines = (l.text || " ").split("\n");
+  ctx.save(); ctx.font = `${l.type === "text" ? 800 : 400} ${size}px ${fontFamily(l)}`;
+  const w = Math.max(...lines.map((t) => ctx.measureText(t).width), size * 0.5);
+  ctx.restore();
+  return { size, lines, w, h: lines.length * size * 1.2 };
+}
+function box(l) {
+  if (l.type === "text" || l.type === "emoji") { const m = textMetrics(l); return { w: m.w + m.size * 0.2, h: m.h }; }
+  if (l.type === "mosaic") return { w: l.w, h: l.h };
+  return { w: l.w * l.s, h: l.h * l.s };
+}
+function toLocal(l, px, py) {
+  const dx = px - l.x, dy = py - l.y, c = Math.cos(-l.rot), s = Math.sin(-l.rot);
+  return { x: dx * c - dy * s, y: dx * s + dy * c };
+}
+function screenToPhoto(ev) {
+  const r = stage.getBoundingClientRect();
+  return { x: (ev.clientX - r.left) * W / r.width, y: (ev.clientY - r.top) * H / r.height, unit: W / r.width };
+}
+function hitHandle(l, p) {
+  const b = box(l), q = toLocal(l, p.x, p.y), r = (coarse ? 22 : 14) * p.unit;
+  return Math.hypot(q.x - b.w / 2, q.y - b.h / 2) <= r;
+}
+function hitLayer(p) {
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const l = layers[i], b = box(l), q = toLocal(l, p.x, p.y), pad = 8 * p.unit;
+    if (Math.abs(q.x) <= b.w / 2 + pad && Math.abs(q.y) <= b.h / 2 + pad) return l;
+  }
+  return null;
+}
+
+// ============ 描く ============
+function drawLayer(g, l) {
+  g.save();
+  g.globalAlpha = l.type === "mosaic" ? 1 : l.opacity;
+  if (l.type === "mosaic") { drawMosaic(g, l); g.restore(); return; }
+  g.translate(l.x, l.y); g.rotate(l.rot);
+  if (l.type === "text" || l.type === "emoji") {
+    const m = textMetrics(l);
+    g.font = `${l.type === "text" ? 800 : 400} ${m.size}px ${fontFamily(l)}`;
+    g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    m.lines.forEach((t, i) => {
+      const y = (i - (m.lines.length - 1) / 2) * m.size * 1.2;
+      if (l.type === "text" && l.outline) {
+        g.lineWidth = m.size * 0.16;
+        g.strokeStyle = isLight(l.color) ? "#1d1c1a" : "#ffffff";
+        g.strokeText(t, 0, y);
+      }
+      g.fillStyle = l.type === "text" ? l.color : "#000";
+      g.fillText(t, 0, y);
+    });
+  } else if (l.type === "image") {
+    const w = l.w * l.s, h = l.h * l.s;
+    g.drawImage(keyedImage(l), -w / 2, -h / 2, w, h);
+  } else if (l.type === "shape") {
+    const w = l.w * l.s, h = l.h * l.s, lw = l.width * l.s;
+    g.strokeStyle = l.color; g.fillStyle = l.color; g.lineWidth = lw; g.lineCap = "round"; g.lineJoin = "round";
+    if (l.shape === "circle") { g.beginPath(); g.ellipse(0, 0, Math.max(1, w / 2 - lw / 2), Math.max(1, h / 2 - lw / 2), 0, 0, Math.PI * 2); g.stroke(); }
+    else if (l.shape === "rect") { g.strokeRect(-w / 2 + lw / 2, -h / 2 + lw / 2, w - lw, h - lw); }
+    else {
+      const head = Math.min(h, w * 0.4);
+      g.beginPath(); g.moveTo(-w / 2 + lw / 2, 0); g.lineTo(w / 2 - head * 0.6, 0); g.stroke();
+      g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2 - head, -head / 2); g.lineTo(w / 2 - head, head / 2); g.closePath(); g.fill();
+    }
+  }
+  g.restore();
+}
+
+// モザイク・ぼかし：下に描かれているものを小さくしてから引き伸ばす
+function drawMosaic(g, l) {
+  const t = g.getTransform();
+  const x0 = (l.x - l.w / 2) * t.a + t.e, y0 = (l.y - l.h / 2) * t.d + t.f;
+  const w = l.w * t.a, h = l.h * t.d;
+  const sx = Math.max(0, Math.floor(x0)), sy = Math.max(0, Math.floor(y0));
+  const sw = Math.min(g.canvas.width - sx, Math.ceil(w + x0 - sx)), sh = Math.min(g.canvas.height - sy, Math.ceil(h + y0 - sy));
+  if (sw < 2 || sh < 2) return;
+  const unit = Math.max(1, Math.min(W, H) * t.a);
+  const cell = Math.max(2, unit * (0.004 + l.strength / 100 * 0.05));   // 強さ → マスの大きさ
+  const tw = Math.max(1, Math.round(sw / cell)), th = Math.max(1, Math.round(sh / cell));
+  const tmp = document.createElement("canvas"); tmp.width = tw; tmp.height = th;
+  const tg = ctx2d(tmp);
+  tg.imageSmoothingEnabled = true; tg.drawImage(g.canvas, sx, sy, sw, sh, 0, 0, tw, th);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  if (l.mode === "blur") {
+    // ぼかし：もう一段小さくしてから、なめらかに 2 回引き伸ばす
+    const t2 = document.createElement("canvas"); t2.width = Math.max(1, tw >> 1); t2.height = Math.max(1, th >> 1);
+    ctx2d(t2).drawImage(tmp, 0, 0, t2.width, t2.height);
+    tg.clearRect(0, 0, tw, th); tg.drawImage(t2, 0, 0, tw, th);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  } else {
+    g.imageSmoothingEnabled = false;
+  }
+  g.drawImage(tmp, 0, 0, tw, th, sx, sy, sw, sh);
+  g.restore();
+}
+
+function isLight(hex) {
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, gg = n >> 8 & 255, b = n & 255;
+  return r * 0.299 + gg * 0.587 + b * 0.114 > 150;
+}
+
+function drawAll(g, scale) {
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(photo, 0, 0, W, H);
+  for (const l of layers) drawLayer(g, l);
+}
+
+function render() {
+  if (!photo) return;
+  drawAll(ctx, view);
+  if (selected) drawSelection(selected);
+}
+
+function drawSelection(l) {
+  const b = box(l), unit = W / stage.getBoundingClientRect().width;
+  ctx.save(); ctx.setTransform(view, 0, 0, view, 0, 0);
+  ctx.translate(l.x, l.y); ctx.rotate(l.rot);
+  ctx.lineWidth = 2 * unit; ctx.setLineDash([6 * unit, 4 * unit]);
+  ctx.strokeStyle = "#ffffff"; ctx.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h);
+  ctx.lineDashOffset = 6 * unit; ctx.strokeStyle = "#1d1c1a"; ctx.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h);
+  ctx.setLineDash([]);
+  // 右下のつまみ：大きさ（と、回転）
+  const r = (coarse ? 14 : 10) * unit;
+  ctx.beginPath(); ctx.arc(b.w / 2, b.h / 2, r, 0, Math.PI * 2);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ff5a36";
+  ctx.fill(); ctx.lineWidth = 2 * unit; ctx.strokeStyle = "#fff"; ctx.stroke();
+  ctx.restore();
+}
+
+// ============ さわって動かす ============
+const pointers = new Map();
+let drag = null;   // { mode: "move" | "handle" | "pinch", ... }
+
+stage.addEventListener("pointerdown", (ev) => {
+  stage.setPointerCapture(ev.pointerId);
+  pointers.set(ev.pointerId, ev);
+  const p = screenToPhoto(ev);
+  if (pointers.size === 2 && selected) {
+    const [a, b] = [...pointers.values()].map(screenToPhoto);
+    drag = { mode: "pinch", l: selected, d0: Math.hypot(b.x - a.x, b.y - a.y), a0: Math.atan2(b.y - a.y, b.x - a.x),
+             s0: selected.s, r0: selected.rot, w0: selected.w, h0: selected.h };
+    return;
+  }
+  if (selected && hitHandle(selected, p)) {
+    const l = selected, q = { x: p.x - l.x, y: p.y - l.y };
+    drag = { mode: "handle", l, d0: Math.hypot(q.x, q.y), a0: Math.atan2(q.y, q.x), s0: l.s, r0: l.rot, w0: l.w, h0: l.h, p0: p };
+    return;
+  }
+  const hit = hitLayer(p);
+  selected = hit;
+  if (hit) drag = { mode: "move", l: hit, dx: p.x - hit.x, dy: p.y - hit.y, moved: false };
+  else drag = null;
+  render(); renderProps();
+});
+
+stage.addEventListener("pointermove", (ev) => {
+  if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, ev);
+  const p = screenToPhoto(ev);
+  if (!drag) {
+    stage.style.cursor = selected && hitHandle(selected, p) ? "nwse-resize" : hitLayer(p) ? "move" : "default";
+    return;
+  }
+  const l = drag.l;
+  if (drag.mode === "move") {
+    l.x = Math.min(W, Math.max(0, p.x - drag.dx)); l.y = Math.min(H, Math.max(0, p.y - drag.dy)); drag.moved = true;
+  } else if (drag.mode === "handle") {
+    if (l.type === "mosaic") {   // モザイクは回さず、縦横を自由に
+      l.w = Math.max(16, Math.abs(p.x - l.x) * 2); l.h = Math.max(16, Math.abs(p.y - l.y) * 2);
+    } else {
+      const q = { x: p.x - l.x, y: p.y - l.y };
+      l.s = Math.max(0.1, drag.s0 * Math.hypot(q.x, q.y) / Math.max(1, drag.d0));
+      l.rot = snap(drag.r0 + Math.atan2(q.y, q.x) - drag.a0);
+    }
+    drag.moved = true;
+  } else if (drag.mode === "pinch" && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()].map(screenToPhoto);
+    const k = Math.hypot(b.x - a.x, b.y - a.y) / Math.max(1, drag.d0);
+    if (l.type === "mosaic") { l.w = Math.max(16, drag.w0 * k); l.h = Math.max(16, drag.h0 * k); }
+    else { l.s = Math.max(0.1, drag.s0 * k); l.rot = snap(drag.r0 + Math.atan2(b.y - a.y, b.x - a.x) - drag.a0); }
+    drag.moved = true;
+  }
+  render();
+});
+
+function endPointer(ev) {
+  pointers.delete(ev.pointerId);
+  if (drag && drag.moved) pushHistory();
+  if (pointers.size === 0) drag = null;
+  else if (drag && drag.mode === "pinch") drag = null;
+}
+stage.addEventListener("pointerup", endPointer);
+stage.addEventListener("pointercancel", endPointer);
+
+// まっすぐ近くでは、まっすぐに吸いつける
+function snap(a) {
+  const q = Math.PI / 2, n = Math.round(a / q) * q;
+  return Math.abs(a - n) < 0.06 ? n : a;
+}
+
+// ============ 調整パネル ============
+function renderProps() {
+  const el = $("props"), l = selected;
+  el.classList.toggle("show", !!l);
+  el.innerHTML = "";
+  if (!l) { requestAnimationFrame(fitStage); return; }
+  const row = (name, ...kids) => {
+    const r = document.createElement("div"); r.className = "row";
+    if (name) { const lb = document.createElement("label"); lb.className = "name"; lb.textContent = name; r.append(lb); }
+    r.append(...kids); return r;
+  };
+  const chip = (text, on, fn, extra = "") => {
+    const b = document.createElement("button"); b.className = "chip " + extra; b.textContent = text;
+    if (on !== null) b.setAttribute("aria-pressed", on); b.onclick = fn; return b;
+  };
+  const slider = (min, max, value, fn, label) => {
+    const s = document.createElement("input"); s.type = "range"; s.min = min; s.max = max; s.value = value;
+    s.setAttribute("aria-label", label);
+    s.oninput = () => { fn(+s.value); render(); }; s.onchange = () => pushHistory(); return s;
+  };
+  const swatches = (cur, fn) => COLORS.map((c) => {
+    const b = document.createElement("button"); b.className = "swatch"; b.style.background = c;
+    b.setAttribute("aria-label", "色 " + c); b.setAttribute("aria-pressed", c === cur);
+    b.onclick = () => { fn(c); pushHistory(); render(); renderProps(); }; return b;
+  });
+
+  if (l.type === "text") {
+    const ta = document.createElement("textarea"); ta.value = l.text; ta.setAttribute("aria-label", "のせる文字");
+    ta.oninput = () => { l.text = ta.value; render(); }; ta.onchange = () => pushHistory();
+    el.append(row(null, ta));
+    el.append(row("色", ...swatches(l.color, (c) => (l.color = c))));
+    el.append(row("書体",
+      chip("ゴシック", l.font !== "mincho", () => { l.font = "gothic"; pushHistory(); render(); renderProps(); }),
+      chip("明朝", l.font === "mincho", () => { l.font = "mincho"; pushHistory(); render(); renderProps(); }),
+      chip("縁取り", l.outline, () => { l.outline = !l.outline; pushHistory(); render(); renderProps(); })));
+  }
+  if (l.type === "shape") {
+    el.append(row("色", ...swatches(l.color, (c) => (l.color = c))));
+    el.append(row("太さ", slider(2, Math.max(8, Math.round(Math.min(W, H) * 0.04)), l.width, (v) => (l.width = v), "線の太さ")));
+  }
+  if (l.type === "image") {
+    el.append(row("背景", chip("白を透明にする", l.keyWhite, () => { l.keyWhite = !l.keyWhite; pushHistory(); render(); renderProps(); })));
+  }
+  if (l.type === "mosaic") {
+    el.append(row("種類",
+      chip("モザイク", l.mode === "mosaic", () => { l.mode = "mosaic"; pushHistory(); render(); renderProps(); }),
+      chip("ぼかし", l.mode === "blur", () => { l.mode = "blur"; pushHistory(); render(); renderProps(); })));
+    el.append(row("強さ", slider(0, 100, l.strength, (v) => (l.strength = v), "強さ")));
+  } else {
+    el.append(row("透明度", slider(10, 100, Math.round(l.opacity * 100), (v) => (l.opacity = v / 100), "透明度（左ほど透ける）")));
+  }
+  el.append(row(null,
+    chip("いちばん前へ", null, () => { layers = layers.filter((x) => x !== l).concat(l); pushHistory(); render(); }),
+    chip("複製", null, () => { const c = { ...l, x: l.x + Math.min(W, H) * 0.04, y: l.y + Math.min(W, H) * 0.04 }; delete c.id; addLayer(c); }),
+    chip("削除", null, () => removeSelected(), "danger")));
+  requestAnimationFrame(fitStage);
+}
+
+function removeSelected() {
+  if (!selected) return;
+  layers = layers.filter((x) => x !== selected); selected = null;
+  pushHistory(); render(); renderProps();
+}
+
+// ============ 元に戻す ============
+function snapshot() { return layers.map((l) => ({ ...l })); }
+function pushHistory() {
+  history.push(snapshot()); if (history.length > 60) history.shift(); updateUndo();
+}
+function undo() {
+  if (history.length === 0) return;
+  history.pop();
+  const prev = history[history.length - 1];
+  layers = prev ? prev.map((l) => ({ ...l })) : [];
+  selected = null; render(); renderProps(); updateUndo();
+}
+function updateUndo() { $("undoBtn").disabled = history.length === 0; }
+
+// ============ 保存（小さく・軽く） ============
+let saveBlob = null, saveToken = 0;
+const sizeSeg = $("sizeSeg"), quality = $("quality"), fmtSeg = $("fmtSeg");
+try {
+  const saved = JSON.parse(localStorage.getItem("noseru-save2") || "{}");
+  if (saved.size !== undefined) sizeSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size == saved.size));
+  if (saved.fmt) fmtSeg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.fmt == saved.fmt));
+  if (saved.q) quality.value = saved.q;
+} catch {}
+const fmt = () => fmtSeg.querySelector('[aria-pressed="true"]').dataset.fmt;
+function exportSize() {
+  const pick = +sizeSeg.querySelector('[aria-pressed="true"]').dataset.size;
+  const long = Math.max(W, H), k = pick && pick < long ? pick / long : 1;
+  return { w: Math.round(W * k), h: Math.round(H * k), k };
+}
+function renderExport(k, w, h) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  drawAll(ctx2d(c), k);
+  return c;
+}
+function prepareSave() {
+  const token = ++saveToken, { w, h, k } = exportSize(), q = +quality.value / 100, f = fmt();
+  $("qualityText").textContent = quality.value;
+  $("qualityRow").style.display = f === "png" ? "none" : "";
+  $("saveSize").textContent = "…"; $("saveMeta").textContent = "計算しています";
+  $("doSave").disabled = true; saveBlob = null;
+  const v = +quality.value;
+  $("saveHint").textContent = f === "png" ? "PNG は画質がまったく落ちません。そのかわりファイルは大きくなります。"
+    : v >= 95 ? "ほぼ劣化なし。見た目の違いは分かりません。"
+    : v >= 88 ? "劣化はほとんど分かりません。きれいさと軽さのバランスが良い設定です。"
+    : v >= 75 ? "よく見ると細かいところが少し粗くなります。送る・載せる用に。"
+    : "かなり軽くなりますが、粗さが目立つことがあります。";
+  try { localStorage.setItem("noseru-save2", JSON.stringify({ size: sizeSeg.querySelector('[aria-pressed="true"]').dataset.size, q: quality.value, fmt: f })); } catch {}
+  setTimeout(() => {
+    renderExport(k, w, h).toBlob((b) => {
+      if (token !== saveToken || !b) return;
+      saveBlob = b;
+      $("saveSize").textContent = formatBytes(b.size);
+      const orig = srcInfo ? `（元の写真 ${formatBytes(srcInfo.bytes)}）` : "";
+      $("saveMeta").textContent = `${w} × ${h} ピクセル・${f === "png" ? "PNG" : "JPEG"}${P3 ? "・広い色（P3）" : ""} ${orig}`;
+      $("doSave").disabled = false;
+    }, f === "png" ? "image/png" : "image/jpeg", q);
+  }, 30);
+}
+function formatBytes(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
+function fileName() {
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  return `のせる_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${fmt() === "png" ? "png" : "jpg"}`;
+}
+sizeSeg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  sizeSeg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  prepareSave();
+});
+fmtSeg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  fmtSeg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  prepareSave();
+});
+let qTimer; quality.addEventListener("input", () => { $("qualityText").textContent = quality.value; clearTimeout(qTimer); qTimer = setTimeout(prepareSave, 200); });
+
+$("doSave").addEventListener("click", async () => {
+  if (!saveBlob) return;
+  const file = new File([saveBlob], fileName(), { type: saveBlob.type });
+  // iPhone・iPad：共有シートから「画像を保存」で写真アプリへ
+  if (coarse && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); closeSheets(); } catch (e) { if (e.name !== "AbortError") toast("保存できませんでした"); }
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast("ダウンロードに保存しました"); closeSheets();
+});
+$("doCopy").addEventListener("click", async () => {
+  const { w, h, k } = exportSize();
+  try {
+    const png = new Promise((res) => renderExport(k, w, h).toBlob(res, "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast("コピーしました"); closeSheets();
+  } catch { toast("このブラウザではコピーできませんでした"); }
+});
+$("doSaveText").textContent = coarse ? "写真に保存・共有" : "保存する";
+
+// ============ シート ============
+function openSheet(id) {
+  closeSheets(false);
+  $("sheetBack").classList.add("show"); $(id).classList.add("show");
+  const f = $(id).querySelector("button, input"); if (f && !coarse) setTimeout(() => f.focus(), 50);
+}
+function closeSheets() {
+  $("sheetBack").classList.remove("show");
+  document.querySelectorAll(".sheet.show").forEach((s) => s.classList.remove("show"));
+}
+$("sheetBack").addEventListener("click", closeSheets);
+document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeSheets));
+
+const grid = $("emojiGrid");
+for (const e of EMOJIS) {
+  const b = document.createElement("button"); b.textContent = e; b.setAttribute("aria-label", e);
+  b.onclick = () => addEmoji(e); grid.append(b);
+}
+$("customEmojiBtn").onclick = () => { const v = $("customEmoji").value.trim(); if (v) { addEmoji(v); $("customEmoji").value = ""; } };
+$("customEmoji").addEventListener("keydown", (e) => { if (e.key === "Enter") $("customEmojiBtn").click(); });
+document.querySelectorAll("[data-shape]").forEach((b) => (b.onclick = () => addShape(b.dataset.shape)));
+
+// ============ ボタン ============
+$("pickBtn").onclick = () => $("photoInput").click();
+$("newBtn").onclick = () => {
+  if (layers.length && !confirm("いまの加工は消えます。別の写真にしますか？")) return;
+  $("photoInput").click();
+};
+$("photoInput").onchange = (e) => { const f = e.target.files[0]; if (f) setPhoto(f); e.target.value = ""; };
+$("overlayInput").onchange = (e) => { const f = e.target.files[0]; if (f) addOverlay(f); e.target.value = ""; };
+$("addText").onclick = addText;
+$("addStamp").onclick = () => openSheet("stampSheet");
+$("addImage").onclick = () => $("overlayInput").click();
+$("addMosaic").onclick = addMosaic;
+$("saveBtn").onclick = () => { selected = null; render(); renderProps(); openSheet("saveSheet"); prepareSave(); };
+$("undoBtn").onclick = undo;
+
+// ============ Mac：ドラッグ・貼り付け・キーボード ============
+const main = $("main");
+main.addEventListener("dragover", (e) => { e.preventDefault(); main.classList.add("drag"); });
+main.addEventListener("dragleave", (e) => { if (e.target === main) main.classList.remove("drag"); });
+main.addEventListener("drop", (e) => {
+  e.preventDefault(); main.classList.remove("drag");
+  const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (!f) return;
+  photo ? addOverlay(f) : setPhoto(f);   // 写真があるときは、のせる画像として
+});
+document.addEventListener("paste", (e) => {
+  if (e.target.closest && e.target.closest("textarea, input")) return;
+  const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (!f) return;
+  e.preventDefault(); photo ? addOverlay(f) : setPhoto(f);
+});
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest && e.target.closest("textarea, input");
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); undo(); return; }
+  if (e.key === "Escape") { if (document.querySelector(".sheet.show")) closeSheets(); else { selected = null; render(); renderProps(); } return; }
+  if (typing || !selected) return;
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
+  const step = (e.shiftKey ? 10 : 1) * Math.max(1, W / stage.getBoundingClientRect().width);
+  const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (mv) { e.preventDefault(); selected.x += mv[0]; selected.y += mv[1]; render(); clearTimeout(window._nudge); window._nudge = setTimeout(pushHistory, 300); }
+});
+
+// ============ ホーム画面用のアイコン ============
+(function makeIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 180;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 180, 180); grad.addColorStop(0, "#ff8a3d"); grad.addColorStop(1, "#ff3d6e");
+  g.fillStyle = grad; g.fillRect(0, 0, 180, 180);
+  g.fillStyle = "rgba(255,255,255,.95)"; g.beginPath(); g.roundRect(34, 52, 112, 84, 14); g.fill();
+  g.fillStyle = "#ff5a36"; g.beginPath(); g.arc(112, 52, 26, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#fff"; g.lineWidth = 6; g.stroke();
+  g.fillStyle = "#fff"; g.font = "bold 30px -apple-system, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("＋", 112, 53);
+  g.fillStyle = "#ffb199"; g.beginPath(); g.moveTo(46, 124); g.lineTo(78, 88); g.lineTo(100, 112); g.lineTo(114, 100); g.lineTo(134, 124); g.closePath(); g.fill();
+  const url = c.toDataURL("image/png"); $("touchIcon").href = url; $("favIcon").href = url;
+})();
+
+// 動作確認用（画面には出ない）
+window.__noseru = { get layers() { return layers; }, get size() { return [W, H]; }, setPhoto, addText, addEmoji, addShape, addMosaic, addOverlay, exportSize, renderExport, undo, get history() { return history; } };
+</script>
+</body>
+</html>
