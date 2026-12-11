@@ -137,6 +137,12 @@
   .emoji-grid button { height: 48px; border: 0; border-radius: var(--radius-s); background: var(--surface-2); font-size: 28px; line-height: 1; }
   .emoji-grid button:hover { filter: brightness(.95); }
   .sheet h3 { font-size: 13px; color: var(--text-2); font-weight: 600; margin: var(--space-3) 0 var(--space-2); }
+  .choice-list { display: flex; flex-direction: column; gap: var(--space-2); }
+  .choice-list button { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3); min-height: 64px; border: 0; border-radius: var(--radius-s); background: var(--surface-2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .choice-list button:hover { filter: brightness(0.97); }
+  .choice-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .choice-list span { font-size: 13px; color: var(--text-2, inherit); opacity: 0.75; }
+  .chip:disabled { opacity: 0.35; cursor: default; }
   .shape-row { display: flex; gap: var(--space-2); }
   .shape-row button { flex: 1; height: 56px; border: 0; border-radius: var(--radius-s); background: var(--surface-2); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; gap: 2px; }
   .custom-emoji { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
@@ -238,8 +244,25 @@
   </div>
 </div>
 
+<div class="sheet" id="photoSheet" role="dialog" aria-label="背景の写真">
+  <h2>背景の写真<span class="spacer"></span><button class="icon-btn" data-close aria-label="閉じる"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  <div class="choice-list">
+    <button id="replaceBg"><strong>背景だけ差し替える</strong><span>のせた文字やスタンプは残したまま、下の写真だけ変えます</span></button>
+    <button id="startOver"><strong>最初からやり直す</strong><span>いまの加工を消して、新しい写真で始めます</span></button>
+  </div>
+</div>
+
+<div class="sheet" id="imageSheet" role="dialog" aria-label="画像をのせる">
+  <h2>画像をのせる<span class="spacer"></span><button class="icon-btn" data-close aria-label="閉じる"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></h2>
+  <div class="choice-list">
+    <button id="pasteImage"><strong>コピーした画像を貼り付ける</strong><span>透明な PNG はこちらがおすすめ。写真アプリで画像を長押し →「コピー」してから押してください</span></button>
+    <button id="pickImage"><strong>写真やファイルから選ぶ</strong><span>写真ライブラリから選ぶと、透明な部分が白くなることがあります。そのときは「ファイルを選択」から選んでください</span></button>
+  </div>
+</div>
+
+<input type="file" id="bgInput" accept="image/*" class="sr" tabindex="-1" aria-hidden="true">
 <input type="file" id="photoInput" accept="image/*" class="sr" tabindex="-1" aria-hidden="true">
-<input type="file" id="overlayInput" accept="image/*" class="sr" tabindex="-1" aria-hidden="true">
+<input type="file" id="overlayInput" accept="image/png,image/webp,image/gif,image/heic,image/heif,image/jpeg,image/avif" class="sr" tabindex="-1" aria-hidden="true">
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -259,6 +282,13 @@ const stage = $("stage"), ctx = ctx2d(stage);
 let photo = null, W = 0, H = 0, view = 1;   // view：画面用のキャンバスの縮み具合
 let layers = [], selected = null, history = [], nextId = 1, srcInfo = null;
 
+// 画面の下に短いお知らせを出す
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2400);
+}
+
 // ============ 写真を読む ============
 function loadImageFile(file) {
   return new Promise((resolve, reject) => {
@@ -270,17 +300,66 @@ function loadImageFile(file) {
   });
 }
 
+// 画像（img または canvas）から背景用のキャンバスを作る。大きすぎるときだけ縮める
+function makeBg(img) {
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const k = Math.min(1, MAX_EDGE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+  const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  ctx2d(c).drawImage(img, 0, 0, c.width, c.height);
+  if (k < 1) toast(`写真が大きいので ${c.width} × ${c.height} にして加工します`);
+  return c;
+}
+
+// 背景の大きさが変わったとき、のせたものの位置と大きさを合わせる
+function rescaleLayers(list, rx, ry) {
+  const r = Math.sqrt(rx * ry);
+  for (const l of list) {
+    l.x *= rx; l.y *= ry;
+    if (l.size) l.size *= r;
+    if (l.w) l.w *= r;
+    if (l.h) l.h *= r;
+    if (l.width) l.width *= r;
+  }
+}
+
+// 背景を差し替える（のせたものは残す）
+function changeBg(c, info) {
+  const rx = c.width / W, ry = c.height / H;
+  rescaleLayers(layers, rx, ry);
+  photo = c; W = c.width; H = c.height;
+  if (info) srcInfo = info;
+  pushHistory(); fitStage(); renderProps();
+}
+
+async function replaceBgFromFile(file) {
+  let img;
+  try { img = await loadImageFile(file); } catch { toast("この画像は開けませんでした"); return; }
+  changeBg(makeBg(img), { w: img.naturalWidth, h: img.naturalHeight, type: file.type, bytes: file.size });
+  toast("背景を差し替えました");
+}
+
+// 選んだ画像と背景を入れ替える（画像が下、いまの背景が上にのる）
+function swapWithBg(l) {
+  const old = photo, oldW = W, oldH = H;
+  const c = makeBg(l.orig || l.src);
+  const rx = c.width / oldW, ry = c.height / oldH, r = Math.sqrt(rx * ry);
+  const w = l.w * r;
+  const front = { type: "image", src: old, img: old, w, h: w * oldH / oldW, keyWhite: false,
+    x: l.x * rx, y: l.y * ry, rot: l.rot, s: l.s, opacity: 1 };
+  layers = layers.filter((x) => x !== l);
+  rescaleLayers(layers, rx, ry);
+  photo = c; W = c.width; H = c.height;
+  srcInfo = l.info || null;
+  front.id = nextId++; layers.push(front); selected = front;
+  pushHistory(); fitStage(); renderProps();
+  toast("背景と入れ替えました。前の背景は上にのっています");
+}
+
 async function setPhoto(file) {
   let img;
   try { img = await loadImageFile(file); } catch { toast("この画像は開けませんでした"); return; }
-  let w = img.naturalWidth, h = img.naturalHeight;
-  const k = Math.min(1, MAX_EDGE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
-  W = Math.round(w * k); H = Math.round(h * k);
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  ctx2d(c).drawImage(img, 0, 0, W, H);
-  photo = c;
-  srcInfo = { w, h, type: file.type, bytes: file.size, reduced: k < 1 };
-  if (k < 1) toast(`写真が大きいので ${W} × ${H} にして加工します`);
+  photo = makeBg(img); W = photo.width; H = photo.height;
+  srcInfo = { w: img.naturalWidth, h: img.naturalHeight, type: file.type, bytes: file.size };
   layers = []; selected = null; history = [];
   $("empty").style.display = "none"; stage.style.display = "block";
   for (const id of ["saveBtn", "newBtn", "addText", "addStamp", "addImage", "addMosaic"]) $(id).disabled = false;
@@ -317,6 +396,32 @@ function addShape(kind) {
   addLayer({ type: "shape", shape: kind, w, h, color: "#ff3b30", width: Math.max(4, Math.round(Math.min(W, H) * 0.012)) });
   closeSheets();
 }
+function hasAlpha(c) {
+  const k = Math.min(1, 256 / Math.max(c.width, c.height));
+  const t = document.createElement("canvas"); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k));
+  const g = t.getContext("2d", { willReadFrequently: true }); g.drawImage(c, 0, 0, t.width, t.height);
+  const p = g.getImageData(0, 0, t.width, t.height).data;
+  for (let i = 3; i < p.length; i += 4) if (p[i] < 250) return true;
+  return false;
+}
+
+// コピーした画像を貼り付ける（iPhone で透明な PNG を透明のまま使うため）
+async function pasteOverlay() {
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const type = it.types.find((t) => t === "image/png") || it.types.find((t) => t.startsWith("image/"));
+      if (!type) continue;
+      const blob = await it.getType(type);
+      await addOverlay(new File([blob], "貼り付け", { type }));
+      return;
+    }
+    toast("コピーされた画像がありません");
+  } catch {
+    toast("貼り付けできませんでした。もう一度コピーしてから試してください");
+  }
+}
+
 async function addOverlay(file) {
   let img;
   try { img = await loadImageFile(file); } catch { toast("この画像は開けませんでした"); return; }
@@ -325,7 +430,10 @@ async function addOverlay(file) {
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
   c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
   const w = Math.min(W, H) * 0.35, h = w * c.height / c.width;
-  addLayer({ type: "image", src: c, img: c, w, h, keyWhite: false });
+  const alpha = hasAlpha(c);
+  if (!alpha && file.type === "image/jpeg") toast("背景が白いときは「白を透明にする」で消せます");
+  addLayer({ type: "image", src: c, img: c, orig: img, w, h, keyWhite: false, alpha,
+    info: { w: img.naturalWidth, h: img.naturalHeight, type: file.type, bytes: file.size } });
 }
 function addMosaic() {
   const w = Math.min(W, H) * 0.3;
@@ -595,7 +703,8 @@ function renderProps() {
     el.append(row("太さ", slider(2, Math.max(8, Math.round(Math.min(W, H) * 0.04)), l.width, (v) => (l.width = v), "線の太さ")));
   }
   if (l.type === "image") {
-    el.append(row("背景", chip("白を透明にする", l.keyWhite, () => { l.keyWhite = !l.keyWhite; pushHistory(); render(); renderProps(); })));
+    el.append(row("背景", chip("白を透明にする", l.keyWhite, () => { l.keyWhite = !l.keyWhite; pushHistory(); render(); renderProps(); }),
+      chip("背景と入れ替える", null, () => swapWithBg(l))));
   }
   if (l.type === "mosaic") {
     el.append(row("種類",
@@ -605,8 +714,18 @@ function renderProps() {
   } else {
     el.append(row("透明度", slider(10, 100, Math.round(l.opacity * 100), (v) => (l.opacity = v / 100), "透明度（左ほど透ける）")));
   }
+  const i = layers.indexOf(l), last = layers.length - 1;
+  const move = (to) => () => {
+    layers.splice(layers.indexOf(l), 1); layers.splice(to, 0, l);
+    pushHistory(); render(); renderProps();
+  };
+  const ord = (text, to, off, label) => { const b = chip(text, null, move(to)); b.disabled = off; b.setAttribute("aria-label", label); return b; };
+  el.append(row("重なり",
+    ord("いちばん後ろ", 0, i === 0, "いちばん後ろへ"),
+    ord("後ろへ", Math.max(0, i - 1), i === 0, "1つ後ろへ"),
+    ord("前へ", Math.min(last, i + 1), i === last, "1つ前へ"),
+    ord("いちばん前", last, i === last, "いちばん前へ")));
   el.append(row(null,
-    chip("いちばん前へ", null, () => { layers = layers.filter((x) => x !== l).concat(l); pushHistory(); render(); }),
     chip("複製", null, () => { const c = { ...l, x: l.x + Math.min(W, H) * 0.04, y: l.y + Math.min(W, H) * 0.04 }; delete c.id; addLayer(c); }),
     chip("削除", null, () => removeSelected(), "danger")));
   requestAnimationFrame(fitStage);
@@ -619,7 +738,7 @@ function removeSelected() {
 }
 
 // ============ 元に戻す ============
-function snapshot() { return layers.map((l) => ({ ...l })); }
+function snapshot() { return { photo, W, H, srcInfo, layers: layers.map((l) => ({ ...l })) }; }
 function pushHistory() {
   history.push(snapshot()); if (history.length > 60) history.shift(); updateUndo();
 }
@@ -627,7 +746,8 @@ function undo() {
   if (history.length === 0) return;
   history.pop();
   const prev = history[history.length - 1];
-  layers = prev ? prev.map((l) => ({ ...l })) : [];
+  layers = prev ? prev.layers.map((l) => ({ ...l })) : [];
+  if (prev && prev.photo !== photo) { photo = prev.photo; W = prev.W; H = prev.H; srcInfo = prev.srcInfo; fitStage(); }
   selected = null; render(); renderProps(); updateUndo();
 }
 function updateUndo() { $("undoBtn").disabled = history.length === 0; }
@@ -740,14 +860,19 @@ document.querySelectorAll("[data-shape]").forEach((b) => (b.onclick = () => addS
 // ============ ボタン ============
 $("pickBtn").onclick = () => $("photoInput").click();
 $("newBtn").onclick = () => {
-  if (layers.length && !confirm("いまの加工は消えます。別の写真にしますか？")) return;
-  $("photoInput").click();
+  if (!layers.length) { $("photoInput").click(); return; }
+  openSheet("photoSheet");
 };
+$("replaceBg").onclick = () => { closeSheets(); $("bgInput").click(); };
+$("startOver").onclick = () => { closeSheets(); $("photoInput").click(); };
+$("bgInput").onchange = (e) => { const f = e.target.files[0]; if (f) replaceBgFromFile(f); e.target.value = ""; };
 $("photoInput").onchange = (e) => { const f = e.target.files[0]; if (f) setPhoto(f); e.target.value = ""; };
 $("overlayInput").onchange = (e) => { const f = e.target.files[0]; if (f) addOverlay(f); e.target.value = ""; };
 $("addText").onclick = addText;
 $("addStamp").onclick = () => openSheet("stampSheet");
-$("addImage").onclick = () => $("overlayInput").click();
+$("addImage").onclick = () => (navigator.clipboard?.read ? openSheet("imageSheet") : $("overlayInput").click());
+$("pasteImage").onclick = () => { closeSheets(); pasteOverlay(); };
+$("pickImage").onclick = () => { closeSheets(); $("overlayInput").click(); };
 $("addMosaic").onclick = addMosaic;
 $("saveBtn").onclick = () => { selected = null; render(); renderProps(); openSheet("saveSheet"); prepareSave(); };
 $("undoBtn").onclick = undo;
@@ -792,7 +917,7 @@ document.addEventListener("keydown", (e) => {
 })();
 
 // 動作確認用（画面には出ない）
-window.__noseru = { get layers() { return layers; }, get size() { return [W, H]; }, setPhoto, addText, addEmoji, addShape, addMosaic, addOverlay, exportSize, renderExport, undo, get history() { return history; } };
+window.__noseru = { get layers() { return layers; }, get size() { return [W, H]; }, setPhoto, addText, addEmoji, addShape, addMosaic, addOverlay, exportSize, renderExport, undo, swapWithBg, replaceBgFromFile, get selected() { return selected; }, get history() { return history; } };
 </script>
 </body>
 </html>
